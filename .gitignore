@@ -1,0 +1,18 @@
+# Arquivos gerados pela compilação (cada um compila na própria máquina)
+*.exe
+*.dll
+*.so
+*.o
+
+# Executáveis do Linux / macOS (não têm extensão)
+/livro
+/teste_fila
+/teste_pilha
+/teste_livro
+
+# Python
+__pycache__/
+.venv/
+
+# Configurações de editor
+.vscode/

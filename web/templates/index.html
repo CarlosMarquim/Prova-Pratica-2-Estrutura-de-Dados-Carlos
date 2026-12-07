@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Livro de Ofertas | Home broker em C</title>
+  <script>
+    /* Aplica o tema salvo antes de desenhar a página (evita piscar). */
+    (function () {
+      var tema = localStorage.getItem("tema");
+      if (tema === "claro" || tema === "escuro") document.documentElement.dataset.theme = tema;
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topo">
+    <div class="marca">
+      <span class="marca-nome">HomeBroker</span>
+    </div>
+    <!-- Um botão por ativo: cada ativo tem o seu livro no C -->
+    <nav class="ativos" id="ativos" aria-label="Ativos"></nav>
+    <div class="acoes-topo">
+      <button type="button" class="botao botao-secundario" id="botao-exemplo">Carregar exemplo</button>
+      <button type="button" class="botao botao-secundario" id="botao-simular">Simular 100 ordens</button>
+      <button type="button" class="botao botao-secundario" id="botao-reiniciar">Novo pregão</button>
+      <button type="button" class="botao botao-fantasma" id="botao-tema">Tema</button>
+    </div>
+  </header>
+
+  <div class="aviso" id="aviso" role="alert" hidden></div>
+
+  <section class="faixa" aria-label="Cotação e resumo do livro">
+    <div class="cotacao">
+      <span class="ativo" id="ativo">PETR4</span>
+      <div class="cotacao-valor">
+        <span class="rotulo">Cotação (último negócio)</span>
+        <span class="valor-grande" id="cotacao">--</span>
+        <span class="variacao" id="variacao"></span>
+      </div>
+    </div>
+    <dl class="resumo">
+      <div><dt>Referência</dt><dd id="referencia">--</dd></div>
+      <div><dt>Melhor compra</dt><dd id="melhor-compra">--</dd></div>
+      <div><dt>Melhor venda</dt><dd id="melhor-venda">--</dd></div>
+      <div><dt>Spread</dt><dd id="spread">--</dd></div>
+      <div><dt>Volume negociado</dt><dd id="volume">--</dd></div>
+      <div><dt>Negócios</dt><dd id="qtd-negocios">0</dd></div>
+    </dl>
+  </section>
+
+  <main class="grade">
+    <!-- Boleta: onde o investidor monta a ordem -->
+    <section class="painel boleta" aria-labelledby="titulo-boleta">
+      <h2 id="titulo-boleta">Nova ordem</h2>
+      <form id="form-ordem" novalidate>
+        <div class="lados" role="radiogroup" aria-label="Tipo da ordem">
+          <button type="button" class="lado lado-compra ativo" role="radio" aria-checked="true" data-lado="C">Comprar</button>
+          <button type="button" class="lado lado-venda" role="radio" aria-checked="false" data-lado="V">Vender</button>
+        </div>
+
+        <div class="campo">
+          <label for="investidor">Investidor</label>
+          <input id="investidor" name="investidor" type="text" maxlength="29" autocomplete="off" required>
+          <span class="erro-campo" id="erro-investidor"></span>
+        </div>
+
+        <div class="campo">
+          <label for="preco">Preço por ação (R$)</label>
+          <input id="preco" name="preco" type="text" inputmode="decimal" autocomplete="off" placeholder="38,50" required>
+          <span class="ajuda">Dica: clique num preço do livro para usá-lo aqui.</span>
+          <span class="erro-campo" id="erro-preco"></span>
+        </div>
+
+        <div class="campo">
+          <label for="quantidade">Quantidade de ações</label>
+          <input id="quantidade" name="quantidade" type="number" min="1" step="1" inputmode="numeric" value="100" required>
+          <div class="atalhos" aria-label="Quantidades rápidas">
+            <button type="button" class="atalho" data-qtd="100">100</button>
+            <button type="button" class="atalho" data-qtd="500">500</button>
+            <button type="button" class="atalho" data-qtd="1000">1.000</button>
+          </div>
+          <span class="erro-campo" id="erro-quantidade"></span>
+        </div>
+
+        <button type="submit" class="botao botao-enviar compra" id="botao-enviar">Enviar compra</button>
+      </form>
+
+      <div class="resultado" id="resultado" aria-live="polite">
+        <p class="resultado-vazio">O resultado de cada operação aparece aqui.</p>
+      </div>
+
+      <div class="regras">
+        <h3>Como o livro funciona</h3>
+        <ol>
+          <li>Compras: maior preço na frente. Vendas: menor preço na frente.</li>
+          <li>Preços iguais: quem chegou antes fica na frente (FIFO).</li>
+          <li>Fecha negócio quando a compra paga pelo menos o preço da venda, pelo preço de quem já estava no livro.</li>
+          <li>Cada negócio é empilhado: o topo da pilha é a cotação.</li>
+          <li>Ninguém fecha negócio com ele mesmo: a ordem que faria isso é recusada.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Livro de ofertas: as duas filas de prioridade lado a lado -->
+    <section class="painel livro" aria-labelledby="titulo-livro">
+      <div class="painel-cabeca">
+        <h2 id="titulo-livro">Livro de ofertas</h2>
+        <span class="contagem" id="contagem-livro"></span>
+      </div>
+      <div class="lados-livro">
+        <div class="coluna-livro" data-tipo="C">
+          <div class="coluna-titulo compra">Compra <span>maior preço primeiro</span></div>
+          <div class="linha-livro cabeca" aria-hidden="true">
+            <span>Pos.</span><span>Investidor</span><span class="num">Qtd</span><span class="num">Preço</span><span></span>
+          </div>
+          <ol class="fila" id="fila-compra" aria-label="Fila de compra"></ol>
+        </div>
+        <div class="coluna-livro" data-tipo="V">
+          <div class="coluna-titulo venda">Venda <span>menor preço primeiro</span></div>
+          <div class="linha-livro cabeca" aria-hidden="true">
+            <span>Pos.</span><span>Investidor</span><span class="num">Qtd</span><span class="num">Preço</span><span></span>
+          </div>
+          <ol class="fila" id="fila-venda" aria-label="Fila de venda"></ol>
+        </div>
+      </div>
+      <div class="livro-vazio" id="livro-vazio" hidden>
+        <p>O livro está vazio. Envie uma ordem pela boleta, carregue o exemplo ou simule um pregão.</p>
+        <div class="acoes-vazio">
+          <button type="button" class="botao botao-secundario" id="botao-exemplo-vazio">Carregar exemplo</button>
+          <button type="button" class="botao botao-secundario" id="botao-simular-vazio">Simular 100 ordens</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Negócios: a pilha (topo = mais recente) e o gráfico de preços -->
+    <section class="painel negocios" aria-labelledby="titulo-negocios">
+      <div class="painel-cabeca">
+        <h2 id="titulo-negocios">Negócios fechados</h2>
+        <span class="contagem">pilha, topo primeiro</span>
+      </div>
+      <figure class="grafico" id="grafico" aria-label="Preço de cada negócio, do primeiro ao último">
+        <figcaption>Preço de cada negócio</figcaption>
+        <div class="grafico-area" id="grafico-area"></div>
+        <div class="dica-grafico" id="dica-grafico" role="status" hidden></div>
+      </figure>
+      <ol class="pilha" id="pilha" aria-label="Pilha de negócios"></ol>
+      <p class="vazio" id="pilha-vazia">Nenhum negócio ainda. Um negócio sai quando uma compra paga pelo menos o preço de uma venda.</p>
+    </section>
+  </main>
+
+  <!-- Memória: as estruturas como elas estão de verdade no C -->
+  <section class="painel memoria" aria-labelledby="titulo-memoria">
+    <div class="painel-cabeca">
+      <h2 id="titulo-memoria">Memória</h2>
+      <span class="contagem">endereços reais dos nós, lidos do C</span>
+    </div>
+    <p class="explicacao">Cada caixa é um nó criado com <code>malloc</code>. O campo <code>prox</code> guarda o endereço do nó seguinte. Passe o mouse no <code>prox</code> para ver para onde ele aponta.</p>
+    <div class="estrutura" id="memoria-compra"></div>
+    <div class="estrutura" id="memoria-venda"></div>
+    <div class="estrutura" id="memoria-pilha"></div>
+  </section>
+
+  <footer class="rodape">
+    Estruturas em C (fila de prioridade e pilha dinâmicas) chamadas pelo Python com ctypes e servidas pelo Flask.
+  </footer>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
